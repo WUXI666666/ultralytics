@@ -53,6 +53,7 @@ from ultralytics.nn.modules import (
     HGBlock,
     HGStem,
     ImagePoolingAttn,
+    InterventionStableGate,
     Index,
     LRPCHead,
     Pose,
@@ -66,6 +67,8 @@ from ultralytics.nn.modules import (
     SCDown,
     Segment,
     Segment26,
+    SlimDirectionalBlock,
+    FreqEdgeEnhancer,
     TorchVision,
     WorldDetect,
     YOLOEDetect,
@@ -1608,6 +1611,9 @@ def parse_model(d, ch, verbose=True):
             SCDown,
             C2fCIB,
             A2C2f,
+            InterventionStableGate,
+            SlimDirectionalBlock,
+            FreqEdgeEnhancer,
         }
     )
     repeat_modules = frozenset(  # modules with 'repeat' arguments

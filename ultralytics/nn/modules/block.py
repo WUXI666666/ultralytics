@@ -51,6 +51,9 @@ __all__ = (
     "RepVGGDW",
     "ResNetLayer",
     "SCDown",
+    "FreqEdgeEnhancer",
+    "InterventionStableGate",
+    "SlimDirectionalBlock",
     "TorchVision",
 )
 
@@ -235,6 +238,82 @@ class SPPF(nn.Module):
         y.extend(self.m(y[-1]) for _ in range(getattr(self, "n", 3)))
         y = self.cv2(torch.cat(y, 1))
         return y + x if getattr(self, "add", False) else y
+
+
+class FreqEdgeEnhancer(nn.Module):
+    """Lightweight high-frequency enhancement block inspired by Fourier-domain segmentation improvements."""
+
+    def __init__(self, c1: int, c2: int, k: int = 3):
+        """Initialize feature enhancement block.
+
+        Args:
+            c1 (int): Input channels.
+            c2 (int): Output channels.
+            k (int): Kernel size for depth-wise spatial filtering.
+        """
+        super().__init__()
+        self.cv1 = Conv(c1, c2, 1, 1)
+        self.dw = DWConv(c2, c2, k=k, s=1, act=False)
+        self.mix = Conv(c2, c2, 1, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Enhance high-frequency responses with residual-like mixing."""
+        y = self.cv1(x)
+        high = y - F.avg_pool2d(y, kernel_size=3, stride=1, padding=1)
+        return self.mix(self.dw(high) + y)
+
+
+class InterventionStableGate(nn.Module):
+    """Channel gate that suppresses style-confounding channels via global context normalization."""
+
+    def __init__(self, c1: int, c2: int, reduction: int = 4):
+        """Initialize the intervention-stable gate.
+
+        Args:
+            c1 (int): Input channels.
+            c2 (int): Output channels.
+            reduction (int): Channel reduction ratio in gating MLP.
+        """
+        super().__init__()
+        hidden = max(c2 // reduction, 8)
+        self.cv = Conv(c1, c2, 1, 1)
+        self.gate = nn.Sequential(
+            nn.AdaptiveAvgPool2d(1),
+            nn.Conv2d(c2, hidden, 1, 1),
+            nn.SiLU(),
+            nn.Conv2d(hidden, c2, 1, 1),
+            nn.Sigmoid(),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Apply global channel gating."""
+        y = self.cv(x)
+        return y * self.gate(y)
+
+
+class SlimDirectionalBlock(nn.Module):
+    """Directional depth-wise context block inspired by lightweight state-space directional mixing designs."""
+
+    def __init__(self, c1: int, c2: int, k: int = 7):
+        """Initialize directional block.
+
+        Args:
+            c1 (int): Input channels.
+            c2 (int): Output channels.
+            k (int): Directional kernel size.
+        """
+        super().__init__()
+        self.cv = Conv(c1, c2, 1, 1)
+        self.dw_h = nn.Conv2d(c2, c2, (1, k), 1, (0, k // 2), groups=c2, bias=False)
+        self.dw_v = nn.Conv2d(c2, c2, (k, 1), 1, (k // 2, 0), groups=c2, bias=False)
+        self.bn = nn.BatchNorm2d(c2)
+        self.act = nn.SiLU()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Fuse horizontal and vertical directional context."""
+        y = self.cv(x)
+        y = self.dw_h(y) + self.dw_v(y)
+        return self.act(self.bn(y))
 
 
 class C1(nn.Module):
