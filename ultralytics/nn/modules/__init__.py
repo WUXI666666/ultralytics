@@ -51,6 +51,7 @@ from .block import (
     HGBlock,
     HGStem,
     ImagePoolingAttn,
+    InterventionStableGate,
     MaxSigmoidAttnBlock,
     Proto,
     RepC3,
@@ -58,6 +59,8 @@ from .block import (
     RepVGGDW,
     ResNetLayer,
     SCDown,
+    SlimDirectionalBlock,
+    FreqEdgeEnhancer,
     TorchVision,
 )
 from .conv import (
@@ -158,6 +161,7 @@ __all__ = (
     "HGBlock",
     "HGStem",
     "ImagePoolingAttn",
+    "InterventionStableGate",
     "Index",
     "LRPCHead",
     "LayerNorm2d",
@@ -175,6 +179,8 @@ __all__ = (
     "RepVGGDW",
     "ResNetLayer",
     "SCDown",
+    "SlimDirectionalBlock",
+    "FreqEdgeEnhancer",
     "Segment",
     "Segment26",
     "SpatialAttention",

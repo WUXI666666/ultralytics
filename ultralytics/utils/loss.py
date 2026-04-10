@@ -485,6 +485,7 @@ class v8SegmentationLoss(v8DetectionLoss):
         super().__init__(model, tal_topk, tal_topk2)
         self.overlap = model.args.overlap_mask
         self.bcedice_loss = BCEDiceLoss(weight_bce=0.5, weight_dice=0.5)
+        self.topology_lambda = float(getattr(model.args, "topology_lambda", 0.0))
 
     def loss(self, preds: dict[str, torch.Tensor], batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """Calculate and return the combined loss for detection and segmentation."""
@@ -547,8 +548,17 @@ class v8SegmentationLoss(v8DetectionLoss):
         return loss * batch_size, loss.detach()  # loss(box, seg, cls, dfl, semseg)
 
     @staticmethod
+    def _topology_neighbor_penalty(pred_mask: torch.Tensor, gt_mask: torch.Tensor) -> torch.Tensor:
+        """Penalize local neighbor inconsistency to improve mask topology continuity."""
+        pred_prob = pred_mask.sigmoid()
+        gt_dx = torch.abs(gt_mask[:, 1:, :] - gt_mask[:, :-1, :])
+        gt_dy = torch.abs(gt_mask[:, :, 1:] - gt_mask[:, :, :-1])
+        pred_dx = torch.abs(pred_prob[:, 1:, :] - pred_prob[:, :-1, :])
+        pred_dy = torch.abs(pred_prob[:, :, 1:] - pred_prob[:, :, :-1])
+        return (torch.abs(pred_dx - gt_dx).mean() + torch.abs(pred_dy - gt_dy).mean()) * 0.5
+
     def single_mask_loss(
-        gt_mask: torch.Tensor, pred: torch.Tensor, proto: torch.Tensor, xyxy: torch.Tensor, area: torch.Tensor
+        self, gt_mask: torch.Tensor, pred: torch.Tensor, proto: torch.Tensor, xyxy: torch.Tensor, area: torch.Tensor
     ) -> torch.Tensor:
         """Compute the instance segmentation loss for a single image.
 
@@ -568,7 +578,10 @@ class v8SegmentationLoss(v8DetectionLoss):
         """
         pred_mask = torch.einsum("in,nhw->ihw", pred, proto)  # (n, 32) @ (32, 80, 80) -> (n, 80, 80)
         loss = F.binary_cross_entropy_with_logits(pred_mask, gt_mask, reduction="none")
-        return (crop_mask(loss, xyxy).mean(dim=(1, 2)) / area).sum()
+        bce = (crop_mask(loss, xyxy).mean(dim=(1, 2)) / area).sum()
+        if self.topology_lambda <= 0:
+            return bce
+        return bce + self.topology_lambda * self._topology_neighbor_penalty(pred_mask, gt_mask)
 
     def calculate_segmentation_loss(
         self,
